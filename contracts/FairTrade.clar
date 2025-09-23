@@ -65,7 +65,27 @@
 
 (define-map authorized-certifiers
     { certifier: principal }
-    { is-authorized: bool, authorized-at: uint }
+    { is-authorized: bool, authorized-at: uint, revoked-at: uint }
+)
+
+(define-map products-by-producer
+    { producer-id: uint, index: uint }
+    { product-id: uint }
+)
+
+(define-map products-by-producer-count
+    { producer-id: uint }
+    { count: uint }
+)
+
+(define-map supply-by-product
+    { product-id: uint, index: uint }
+    { tracking-id: uint }
+)
+
+(define-map supply-by-product-count
+    { product-id: uint }
+    { count: uint }
 )
 
 (define-data-var next-producer-id uint u1)
@@ -78,8 +98,8 @@
 (define-public (authorize-certifier (certifier principal))
     (begin
         (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-OWNER-ONLY)
-        (map-set authorized-certifiers { certifier: certifier } 
-            { is-authorized: true, authorized-at: stacks-block-height })
+        (map-set authorized-certifiers { certifier: certifier }
+            { is-authorized: true, authorized-at: stacks-block-height, revoked-at: u0 })
         (ok true)
     )
 )
@@ -99,6 +119,19 @@
         (var-set next-producer-id (+ producer-id u1))
         (var-set total-producers (+ (var-get total-producers) u1))
         (ok producer-id)
+    )
+)
+
+(define-public (revoke-certifier (certifier principal))
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-OWNER-ONLY)
+        (let ((entry (map-get? authorized-certifiers { certifier: certifier })))
+            (asserts! (is-some entry) ERR-NOT-FOUND)
+            (map-set authorized-certifiers { certifier: certifier }
+                (merge (unwrap-panic entry) { is-authorized: false, revoked-at: stacks-block-height })
+            )
+            (ok true)
+        )
     )
 )
 
@@ -162,6 +195,11 @@
             }
         )
         
+        (let ((p-count (default-to u0 (get count (map-get? products-by-producer-count { producer-id: producer-id })))))
+            (map-set products-by-producer { producer-id: producer-id, index: p-count } { product-id: product-id })
+            (map-set products-by-producer-count { producer-id: producer-id } { count: (+ p-count u1) })
+        )
+        
         (var-set next-product-id (+ product-id u1))
         (var-set total-products (+ (var-get total-products) u1))
         (ok product-id)
@@ -201,6 +239,11 @@
                 verified-by: tx-sender,
                 notes: notes
             }
+        )
+        
+        (let ((s-count (default-to u0 (get count (map-get? supply-by-product-count { product-id: product-id })))))
+            (map-set supply-by-product { product-id: product-id, index: s-count } { tracking-id: tracking-id })
+            (map-set supply-by-product-count { product-id: product-id } { count: (+ s-count u1) })
         )
         
         (var-set next-tracking-id (+ tracking-id u1))
@@ -270,4 +313,30 @@
 
 (define-read-only (is-authorized-certifier (certifier principal))
     (default-to false (get is-authorized (map-get? authorized-certifiers { certifier: certifier })))
+)
+
+(define-read-only (get-producer-product-count (producer-id uint))
+    (default-to u0 (get count (map-get? products-by-producer-count { producer-id: producer-id })))
+)
+
+(define-read-only (get-producer-product-id-by-index (producer-id uint) (index uint))
+    (match (map-get? products-by-producer-count { producer-id: producer-id })
+        c (if (< index (get count c))
+                (some (get product-id (unwrap-panic (map-get? products-by-producer { producer-id: producer-id, index: index }))))
+                none)
+        none
+    )
+)
+
+(define-read-only (get-product-supply-count (product-id uint))
+    (default-to u0 (get count (map-get? supply-by-product-count { product-id: product-id })))
+)
+
+(define-read-only (get-product-tracking-id-by-index (product-id uint) (index uint))
+    (match (map-get? supply-by-product-count { product-id: product-id })
+        c (if (< index (get count c))
+                (some (get tracking-id (unwrap-panic (map-get? supply-by-product { product-id: product-id, index: index }))))
+                none)
+        none
+    )
 )
