@@ -88,6 +88,15 @@
     { count: uint }
 )
 
+(define-map producer-compliance-tiers
+    { producer-id: uint }
+    {
+        tier-name: (string-ascii 20),
+        last-updated: uint,
+        is-compliant: bool
+    }
+)
+
 (define-data-var next-producer-id uint u1)
 (define-data-var next-product-id uint u1)
 (define-data-var next-cert-id uint u1)
@@ -338,5 +347,49 @@
                 (some (get tracking-id (unwrap-panic (map-get? supply-by-product { product-id: product-id, index: index }))))
                 none)
         none
+    )
+)
+
+(define-public (update-producer-tier (producer-id uint))
+    (let
+        (
+            (producer-info (unwrap! (map-get? producers { producer-id: producer-id }) ERR-NOT-FOUND))
+            (cert-level (get certification-level producer-info))
+            (tier-name (if (>= cert-level u90)
+                "Platinum"
+                (if (>= cert-level u80)
+                    "Gold"
+                    (if (>= cert-level u70)
+                        "Silver"
+                        (if (>= cert-level u60)
+                            "Bronze"
+                            "None")))))
+            (is-compliant (>= cert-level u70))
+        )
+        (map-set producer-compliance-tiers
+            { producer-id: producer-id }
+            {
+                tier-name: tier-name,
+                last-updated: stacks-block-height,
+                is-compliant: is-compliant
+            }
+        )
+        (ok true)
+    )
+)
+
+(define-read-only (get-producer-tier (producer-id uint))
+    (map-get? producer-compliance-tiers { producer-id: producer-id })
+)
+
+(define-read-only (get-producer-compliance-status (producer-id uint))
+    (let
+        (
+            (tier-data (map-get? producer-compliance-tiers { producer-id: producer-id }))
+        )
+        (ok {
+            is-compliant: (default-to false (get is-compliant tier-data)),
+            tier: (default-to "None" (get tier-name tier-data))
+        })
     )
 )
